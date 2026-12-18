@@ -1,4 +1,5 @@
-use crate::types::{CoreInfo, MemoryInfo, ProcessInfo};
+use crate::app::App;
+use crate::types::{CoreInfo, Focus, MemoryInfo, ProcessInfo};
 
 use std::collections::HashSet;
 
@@ -9,19 +10,35 @@ use ratatui::{
         Layout, Rect,
     },
     style::{Color, Style, Stylize},
-    widgets::{Block, LineGauge, Row, Table, TableState},
+    widgets::{Block, HighlightSpacing, LineGauge, Row, Table, TableState},
 };
-use sysinfo::{Cpu, Pid, Process, Users};
+use sysinfo::{Cpu, Pid, Process, System, Users};
 
-pub fn draw(
-    frame: &mut Frame,
-    proc_list: &[&Process],
-    selection: &mut TableState,
-    open_proc: &HashSet<Pid>,
-    users_list: &Users,
-    cpus: &[Cpu],
-    mem_info: MemoryInfo,
-) {
+fn border_style(focused: bool) -> Style {
+    if focused {
+        Style::new().fg(Color::Red)
+    } else {
+        Style::new().dim()
+    }
+}
+
+fn highlight_style(focused: bool) -> Style {
+    if focused {
+        Style::new().reversed()
+    } else {
+        Style::new()
+    }
+}
+
+fn percent(used: u64, total: u64) -> f64 {
+    if total == 0 {
+        0.0
+    } else {
+        used as f64 / total as f64 * 100.0
+    }
+}
+
+pub fn draw(frame: &mut Frame, app: &mut App, system: &System, proc_list: &[&Process]) {
     let [top_area, bottom_area, help_area] = Layout::vertical([
         Constraint::Percentage(25),
         Constraint::Min(0),
@@ -36,20 +53,33 @@ pub fn draw(
     ])
     .areas(top_area);
 
-    draw_memory(mem_info, frame, memory);
-    draw_cpu(cpus, frame, cpu_box);
+    let focus = app.focus;
 
+    draw_memory(
+        MemoryInfo::from_system(system),
+        frame,
+        memory,
+        focus == Focus::Memory,
+    );
+    draw_cpu(
+        system.cpus(),
+        frame,
+        cpu_box,
+        &mut app.cpu_selection,
+        focus == Focus::Cpu,
+    );
     draw_processes(
         frame,
         bottom_area,
         proc_list,
-        selection,
-        open_proc,
-        users_list,
+        &mut app.proc_selection,
+        &app.open_proc,
+        &app.users,
+        focus == Focus::Processes,
     );
 
     frame.render_widget(
-        "↑/↓ navigate · ENTER expand/collapse · q quit".dim(),
+        "TAB change area · ↑/↓ navigate · ENTER expand/collapse · q quit".dim(),
         help_area,
     );
 }
@@ -61,6 +91,7 @@ fn draw_processes(
     selection: &mut TableState,
     open_proc: &HashSet<Pid>,
     users_list: &Users,
+    focused: bool,
 ) {
     let widths = [
         Constraint::Length(8),
@@ -93,14 +124,25 @@ fn draw_processes(
     });
     let table = Table::new(rows, widths)
         .header(header)
-        .block(Block::bordered().title(format!(" Processes ({}) ", proc_list.len())))
-        .row_highlight_style(Style::new().reversed())
-        .highlight_symbol("> ");
+        .block(
+            Block::bordered()
+                .title(format!(" Processes ({}) ", proc_list.len()))
+                .border_style(border_style(focused)),
+        )
+        .row_highlight_style(highlight_style(focused))
+        .highlight_symbol(if focused { "> " } else { "  " })
+        .highlight_spacing(HighlightSpacing::Always);
 
     frame.render_stateful_widget(table, area, selection);
 }
 
-pub fn draw_cpu(cpus: &[Cpu], frame: &mut Frame, area: Rect) {
+pub fn draw_cpu(
+    cpus: &[Cpu],
+    frame: &mut Frame,
+    area: Rect,
+    selection: &mut TableState,
+    focused: bool,
+) {
     let nb_core = cpus.len();
     let mut rows = Vec::new();
 
@@ -114,21 +156,21 @@ pub fn draw_cpu(cpus: &[Cpu], frame: &mut Frame, area: Rect) {
         rows.push(Row::new(cells));
     }
 
-    let widths = [
-        Constraint::Fill(1),
-        Constraint::Fill(1),
-        Constraint::Fill(1),
-        Constraint::Fill(1),
-        Constraint::Fill(1),
-        Constraint::Fill(1),
-    ];
-    let cpu_table =
-        Table::new(rows, widths).block(Block::bordered().title(format!(" Cpu ({}) ", nb_core)));
-    frame.render_widget(cpu_table, area);
+    let widths = [Constraint::Fill(1); 6];
+    let cpu_table = Table::new(rows, widths)
+        .block(
+            Block::bordered()
+                .title(format!(" Cpu ({}) ", nb_core))
+                .border_style(border_style(focused)),
+        )
+        .row_highlight_style(highlight_style(focused));
+    frame.render_stateful_widget(cpu_table, area, selection);
 }
 
-pub fn draw_memory(mem_info: MemoryInfo, frame: &mut Frame, area: Rect) {
-    let block = Block::bordered().title(" Memory ");
+pub fn draw_memory(mem_info: MemoryInfo, frame: &mut Frame, area: Rect, focused: bool) {
+    let block = Block::bordered()
+        .title(" Memory ")
+        .border_style(border_style(focused));
     let inner = block.inner(area);
 
     frame.render_widget(block, area);
@@ -169,9 +211,9 @@ pub fn draw_memory(mem_info: MemoryInfo, frame: &mut Frame, area: Rect) {
             format!("{:.2} GB", mem_info.free_memory as f64 / 1e9),
         ]),
     ];
-    let widths = [Constraint::Percentage(55), Constraint::Percentage(45)];
-    let ram_percent = mem_info.used_memory as f64 / mem_info.total_memory as f64 * 100.0;
-    let swap_percent = mem_info.used_swap as f64 / mem_info.total_swap as f64 * 100.0;
+    let widths = [Constraint::Percentage(73), Constraint::Percentage(27)];
+    let ram_percent = percent(mem_info.used_memory, mem_info.total_memory);
+    let swap_percent = percent(mem_info.used_swap, mem_info.total_swap);
 
     let ram_table = Table::new(ram_rows, widths);
     let swap_table = Table::new(swap_rows, widths);
@@ -183,8 +225,8 @@ pub fn draw_memory(mem_info: MemoryInfo, frame: &mut Frame, area: Rect) {
     let swap_gauge = LineGauge::default()
         .ratio(swap_percent / 100.0)
         .label(format!("{:.2}%", swap_percent))
-        .filled_symbol("#")
-        .unfilled_symbol(".");
+        .filled_style(Style::default().fg(Color::White))
+        .unfilled_style(Style::default().fg(Color::DarkGray));
 
     frame.render_widget(ram_table, ram_table_area);
     frame.render_widget(swap_table, swap_table_area);

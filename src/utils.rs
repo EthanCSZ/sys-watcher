@@ -1,6 +1,5 @@
-use std::collections::HashSet;
-use sysinfo::{Pid, Process, System};
-
+use std::{collections::HashSet, fs, path::Path};
+use sysinfo::{Disk, Pid, Process, System};
 pub fn visible_proc<'a>(system: &'a System, expanded: &HashSet<Pid>) -> Vec<&'a Process> {
     let mut processes: Vec<&Process> = system
         .processes()
@@ -23,4 +22,22 @@ pub fn visible_proc<'a>(system: &'a System, expanded: &HashSet<Pid>) -> Vec<&'a 
         }
     }
     lines
+}
+
+pub fn is_wsl() -> bool {
+    fs::read_to_string("/proc/sys/kernel/osrelease")
+        .is_ok_and(|v| v.to_lowercase().contains("microsoft"))
+}
+
+pub fn is_real_disk(disk: &Disk, wsl: bool) -> bool {
+    let fs = disk.file_system();
+    let mount = disk.mount_point();
+
+    if wsl {
+        let windows_drive = mount.starts_with("/mnt/") && (fs == "9p" || fs == "drvfs");
+        windows_drive || mount == Path::new("/")
+    } else {
+        let name = disk.name().to_string_lossy();
+        name.starts_with("/dev/") && !name.starts_with("/dev/loop") && fs != "squashfs"
+    }
 }

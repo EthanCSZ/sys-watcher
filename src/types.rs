@@ -1,5 +1,5 @@
 use ratatui::widgets::Row;
-use sysinfo::{Cpu, Process};
+use sysinfo::{Cpu, Process, System};
 
 pub struct ProcessInfo {
     pub pid: u32,
@@ -78,4 +78,42 @@ pub struct MemoryInfo {
     pub total_swap: u64,
     pub used_swap: u64,
     pub free_swap: u64,
+}
+
+impl MemoryInfo {
+    pub fn from_system(system: &System) -> Self {
+        Self {
+            total_memory: system.total_memory(),
+            used_memory: system.used_memory(),
+            free_memory: system.free_memory(),
+            total_swap: system.total_swap(),
+            used_swap: system.used_swap(),
+            free_swap: system.free_swap(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Focus {
+    Cpu,
+    Memory,
+    Processes,
+}
+
+impl Focus {
+    pub fn next(self) -> Self {
+        match self {
+            Focus::Cpu => Focus::Memory,
+            Focus::Memory => Focus::Processes,
+            Focus::Processes => Focus::Cpu,
+        }
+    }
+
+    pub fn previous(self) -> Self {
+        match self {
+            Focus::Cpu => Focus::Processes,
+            Focus::Memory => Focus::Cpu,
+            Focus::Processes => Focus::Memory,
+        }
+    }
 }
