@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use ratatui::widgets::TableState;
 use sysinfo::{Pid, Process, Users};
 
-use crate::types::Focus;
+use crate::types::{DiskInfo, Focus};
 
 pub struct App {
     pub focus: Focus,
@@ -11,6 +11,8 @@ pub struct App {
     pub cpu_selection: TableState,
     pub open_proc: HashSet<Pid>,
     pub users: Users,
+    pub disk_selection: TableState,
+    pub disks: Vec<DiskInfo>,
 }
 
 impl App {
@@ -21,6 +23,8 @@ impl App {
             cpu_selection: TableState::default().with_selected(Some(0)),
             open_proc: HashSet::new(),
             users,
+            disk_selection: TableState::default().with_selected(Some(0)),
+            disks: Vec::new(),
         }
     }
 
@@ -36,6 +40,7 @@ impl App {
         match self.focus {
             Focus::Processes => self.proc_selection.select_next(),
             Focus::Cpu => self.cpu_selection.select_next(),
+            Focus::Disks => self.disk_selection.select_next(),
             Focus::Memory => {}
         }
     }
@@ -44,6 +49,7 @@ impl App {
         match self.focus {
             Focus::Processes => self.proc_selection.select_previous(),
             Focus::Cpu => self.cpu_selection.select_previous(),
+            Focus::Disks => self.disk_selection.select_previous(),
             Focus::Memory => {}
         }
     }

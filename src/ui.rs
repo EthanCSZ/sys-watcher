@@ -1,5 +1,5 @@
 use crate::app::App;
-use crate::types::{CoreInfo, Focus, MemoryInfo, ProcessInfo};
+use crate::types::{CoreInfo, DiskInfo, DiskSummary, Focus, MemoryInfo, ProcessInfo};
 
 use std::collections::HashSet;
 
@@ -10,7 +10,8 @@ use ratatui::{
         Layout, Rect,
     },
     style::{Color, Style, Stylize},
-    widgets::{Block, HighlightSpacing, LineGauge, Row, Table, TableState},
+    text::Line,
+    widgets::{Block, Cell, HighlightSpacing, LineGauge, Row, Table, TableState},
 };
 use sysinfo::{Cpu, Pid, Process, System, Users};
 
@@ -30,14 +31,6 @@ fn highlight_style(focused: bool) -> Style {
     }
 }
 
-fn percent(used: u64, total: u64) -> f64 {
-    if total == 0 {
-        0.0
-    } else {
-        used as f64 / total as f64 * 100.0
-    }
-}
-
 pub fn draw(frame: &mut Frame, app: &mut App, system: &System, proc_list: &[&Process]) {
     let [top_area, bottom_area, help_area] = Layout::vertical([
         Constraint::Percentage(25),
@@ -46,7 +39,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, system: &System, proc_list: &[&Pro
     ])
     .areas(frame.area());
 
-    let [cpu_box, memory, _storage] = Layout::horizontal([
+    let [cpu_box, memory, storage] = Layout::horizontal([
         Constraint::Fill(1),
         Constraint::Fill(1),
         Constraint::Fill(1),
@@ -60,6 +53,13 @@ pub fn draw(frame: &mut Frame, app: &mut App, system: &System, proc_list: &[&Pro
         frame,
         memory,
         focus == Focus::Memory,
+    );
+    draw_disks(
+        frame,
+        storage,
+        &app.disks,
+        &mut app.disk_selection,
+        focus == Focus::Disks,
     );
     draw_cpu(
         system.cpus(),
@@ -212,11 +212,9 @@ pub fn draw_memory(mem_info: MemoryInfo, frame: &mut Frame, area: Rect, focused:
         ]),
     ];
     let widths = [Constraint::Percentage(73), Constraint::Percentage(27)];
-    let ram_percent = percent(mem_info.used_memory, mem_info.total_memory);
-    let swap_percent = percent(mem_info.used_swap, mem_info.total_swap);
+    let ram_percent = mem_info.ram_percent();
+    let swap_percent = mem_info.swap_percent();
 
-    let ram_table = Table::new(ram_rows, widths);
-    let swap_table = Table::new(swap_rows, widths);
     let ram_gauge = LineGauge::default()
         .ratio(ram_percent / 100.0)
         .label(format!("{:.2}%", ram_percent))
@@ -228,8 +226,80 @@ pub fn draw_memory(mem_info: MemoryInfo, frame: &mut Frame, area: Rect, focused:
         .filled_style(Style::default().fg(Color::White))
         .unfilled_style(Style::default().fg(Color::DarkGray));
 
-    frame.render_widget(ram_table, ram_table_area);
-    frame.render_widget(swap_table, swap_table_area);
+    frame.render_widget(Table::new(ram_rows, widths), ram_table_area);
+    frame.render_widget(Table::new(swap_rows, widths), swap_table_area);
     frame.render_widget(ram_gauge, ram_gauge_area);
     frame.render_widget(swap_gauge, swap_gauge_area);
+}
+
+fn draw_disks(
+    frame: &mut Frame,
+    area: Rect,
+    disks: &[DiskInfo],
+    selection: &mut TableState,
+    focused: bool,
+) {
+    let block = Block::bordered()
+        .title(format!(" Disks ({}) ", disks.len()))
+        .border_style(border_style(focused));
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let [summary_area, gauge_area, table_area] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(2),
+        Constraint::Min(0),
+    ])
+    .areas(inner);
+
+    let summary = DiskSummary::from_disks(disks);
+    frame.render_widget(
+        format!(
+            "Total {:.1} / {:.1} GB",
+            summary.used as f64 / 1e9,
+            summary.total as f64 / 1e9
+        ),
+        summary_area,
+    );
+    let gauge = LineGauge::default()
+        .ratio((summary.percent() / 100.0).clamp(0.0, 1.0))
+        .label(format!("{:.1}%", summary.percent()))
+        .filled_style(Style::default().fg(Color::White))
+        .unfilled_style(Style::default().fg(Color::DarkGray));
+    frame.render_widget(gauge, gauge_area);
+
+    let right = |text: String| Cell::from(Line::from(text).right_aligned());
+
+    let rows = disks.iter().map(|d| {
+        Row::new([
+            Cell::from(d.mount.to_owned()),
+            right(format!("{:.1}", d.used as f64 / 1e9)),
+            Cell::from("/"),
+            right(format!("{:.1} GB", d.total as f64 / 1e9)),
+            right(format!("{:.1} %", d.percent())),
+        ])
+    });
+    let widths = [
+        Constraint::Fill(1),   // Mount : prend la place restante
+        Constraint::Length(6), // Used          "1234.5"
+        Constraint::Length(1), // /
+        Constraint::Length(9), // Total         "1234.5 GB"
+        Constraint::Length(7), // Usage         "100.0 %"
+    ];
+    let header = Row::new([
+        Cell::from("Mount"),
+        right("Used".into()),
+        Cell::from(""),
+        right("Total".into()),
+        right("Usage".into()),
+    ])
+    .bold();
+
+    let table = Table::new(rows, widths)
+        .header(header)
+        .column_spacing(1)
+        .row_highlight_style(highlight_style(focused))
+        .highlight_symbol(if focused { "> " } else { "  " })
+        .highlight_spacing(HighlightSpacing::Always);
+    frame.render_stateful_widget(table, table_area, selection);
 }

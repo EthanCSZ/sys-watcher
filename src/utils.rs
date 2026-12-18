@@ -1,5 +1,7 @@
-use std::{collections::HashSet, fs, path::Path};
-use sysinfo::{Disk, Pid, Process, System};
+use std::{collections::HashSet, fs};
+use sysinfo::{Disk, Disks, Pid, Process, System};
+
+use crate::types::DiskInfo;
 pub fn visible_proc<'a>(system: &'a System, expanded: &HashSet<Pid>) -> Vec<&'a Process> {
     let mut processes: Vec<&Process> = system
         .processes()
@@ -35,9 +37,20 @@ pub fn is_real_disk(disk: &Disk, wsl: bool) -> bool {
 
     if wsl {
         let windows_drive = mount.starts_with("/mnt/") && (fs == "9p" || fs == "drvfs");
-        windows_drive || mount == Path::new("/")
+        //windows_drive || mount == Path::new("/")
+        windows_drive
     } else {
         let name = disk.name().to_string_lossy();
         name.starts_with("/dev/") && !name.starts_with("/dev/loop") && fs != "squashfs"
     }
+}
+
+pub fn real_disks(disks: &Disks, wsl: bool) -> Vec<DiskInfo> {
+    let mut seen = HashSet::new();
+    disks
+        .iter()
+        .filter(|d| is_real_disk(d, wsl))
+        .filter(|d| seen.insert(d.name().to_os_string()))
+        .map(DiskInfo::from_disk)
+        .collect()
 }

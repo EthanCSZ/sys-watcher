@@ -1,5 +1,5 @@
 use ratatui::widgets::Row;
-use sysinfo::{Cpu, Process, System};
+use sysinfo::{Cpu, Disk, Process, System};
 
 pub struct ProcessInfo {
     pub pid: u32,
@@ -80,7 +80,23 @@ pub struct MemoryInfo {
     pub free_swap: u64,
 }
 
+fn percent(used: u64, total: u64) -> f64 {
+    if total == 0 {
+        0.0
+    } else {
+        used as f64 / total as f64 * 100.0
+    }
+}
+
 impl MemoryInfo {
+    pub fn ram_percent(&self) -> f64 {
+        percent(self.used_memory, self.total_memory)
+    }
+
+    pub fn swap_percent(&self) -> f64 {
+        percent(self.used_swap, self.total_swap)
+    }
+
     pub fn from_system(system: &System) -> Self {
         Self {
             total_memory: system.total_memory(),
@@ -93,10 +109,49 @@ impl MemoryInfo {
     }
 }
 
+pub struct DiskInfo {
+    pub mount: String,
+    pub total: u64,
+    pub used: u64,
+}
+
+impl DiskInfo {
+    pub fn from_disk(disk: &Disk) -> Self {
+        Self {
+            mount: disk.mount_point().to_string_lossy().into_owned(),
+            total: disk.total_space(),
+            used: disk.total_space().saturating_sub(disk.available_space()),
+        }
+    }
+
+    pub fn percent(&self) -> f64 {
+        percent(self.used, self.total)
+    }
+}
+
+pub struct DiskSummary {
+    pub total: u64,
+    pub used: u64,
+}
+
+impl DiskSummary {
+    pub fn from_disks(disks: &[DiskInfo]) -> Self {
+        Self {
+            total: disks.iter().map(|d| d.total).sum(),
+            used: disks.iter().map(|d| d.used).sum(),
+        }
+    }
+
+    pub fn percent(&self) -> f64 {
+        percent(self.used, self.total)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
     Cpu,
     Memory,
+    Disks,
     Processes,
 }
 
@@ -104,7 +159,8 @@ impl Focus {
     pub fn next(self) -> Self {
         match self {
             Focus::Cpu => Focus::Memory,
-            Focus::Memory => Focus::Processes,
+            Focus::Memory => Focus::Disks,
+            Focus::Disks => Focus::Processes,
             Focus::Processes => Focus::Cpu,
         }
     }
@@ -113,7 +169,8 @@ impl Focus {
         match self {
             Focus::Cpu => Focus::Processes,
             Focus::Memory => Focus::Cpu,
-            Focus::Processes => Focus::Memory,
+            Focus::Disks => Focus::Memory,
+            Focus::Processes => Focus::Disks,
         }
     }
 }
