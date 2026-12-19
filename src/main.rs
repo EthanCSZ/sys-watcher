@@ -24,7 +24,6 @@ fn main() -> Result<(), anyhow::Error> {
 
     ratatui::run(|terminal| -> std::io::Result<()> {
         loop {
-            // les données se rafraîchissent toutes les 500 ms, quoi qu'il arrive
             if last_refresh.elapsed() >= tick {
                 system.refresh_all();
                 disks.refresh(true);
@@ -35,7 +34,6 @@ fn main() -> Result<(), anyhow::Error> {
 
             terminal.draw(|frame| ui::draw(frame, &mut app, &system, &proc_list))?;
 
-            // on attend une touche, mais seulement jusqu'au prochain rafraîchissement
             let timeout = tick.saturating_sub(last_refresh.elapsed());
             if event::poll(timeout)?
                 && let Some(key) = event::read()?.as_key_press_event()
