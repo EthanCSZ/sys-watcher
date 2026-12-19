@@ -273,6 +273,7 @@ fn draw_disks(
     let rows = disks.iter().map(|d| {
         Row::new([
             Cell::from(d.mount.to_owned()),
+            Cell::from(d.name.to_owned()),
             right(format!("{:.1}", d.used as f64 / 1e9)),
             Cell::from("/"),
             right(format!("{:.1} GB", d.total as f64 / 1e9)),
@@ -280,14 +281,16 @@ fn draw_disks(
         ])
     });
     let widths = [
-        Constraint::Fill(1),   // Mount : prend la place restante
-        Constraint::Length(6), // Used          "1234.5"
-        Constraint::Length(1), // /
-        Constraint::Length(9), // Total         "1234.5 GB"
-        Constraint::Length(7), // Usage         "100.0 %"
+        Constraint::Fill(1),
+        Constraint::Length(15),
+        Constraint::Length(6),
+        Constraint::Length(1),
+        Constraint::Length(9),
+        Constraint::Length(7),
     ];
     let header = Row::new([
         Cell::from("Mount"),
+        Cell::from("Name"),
         right("Used".into()),
         Cell::from(""),
         right("Total".into()),

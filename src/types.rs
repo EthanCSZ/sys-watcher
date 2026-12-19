@@ -111,6 +111,7 @@ impl MemoryInfo {
 
 pub struct DiskInfo {
     pub mount: String,
+    pub name: String,
     pub total: u64,
     pub used: u64,
 }
@@ -119,6 +120,7 @@ impl DiskInfo {
     pub fn from_disk(disk: &Disk) -> Self {
         Self {
             mount: disk.mount_point().to_string_lossy().into_owned(),
+            name: disk.name().to_string_lossy().to_string(),
             total: disk.total_space(),
             used: disk.total_space().saturating_sub(disk.available_space()),
         }
